@@ -8,10 +8,11 @@
 #'   sides must name columns in `data`.
 #' @param weights Optional unquoted column of numeric weights. If omitted, each
 #'   observation receives a weight of 1.
-#' @param by Optional unquoted column for computing separate sets of comparisons.
-#' @param compare Either `"pairwise"` for each distinct pair of groups or
-#'   `"overall"` for each group's comparison with the pooled percentage within
-#'   the same stratum. The pooled percentage includes the focal group.
+#' @param by Unquoted column for computing separate sets of comparisons.
+#'   Required when `compare = "pairwise"` and optional for `"overall"`.
+#' @param compare Either `"overall"` (the default) to compare each group with
+#'   the pooled percentage within the same stratum, or `"pairwise"` to compare
+#'   each distinct pair of groups. The pooled percentage includes the focal group.
 #' @param multiple_comparisons Either `"yes"` (the default) to use Holm
 #'   adjustment across all response-by-comparison tests within each `by` group,
 #'   or `"no"` to use unadjusted p-values.
@@ -37,14 +38,15 @@
 #' @examples
 #' responses <- data.frame(response = c("Yes", "No", "Yes", "Yes"),
 #'   group = c("A", "A", "B", "B"),
-#'   wts = c(1, 2, 2, 1))
+#'   wts = c(1, 2, 2, 1), cohort = "Example")
 #' proportion_gaps(responses, response ~ group, weights = wts, compare = "overall")
-#' proportion_gaps(responses, response ~ group, compare = "pairwise")
+#' proportion_gaps(responses, response ~ group, by = cohort, compare = "pairwise")
 #'
+#' @importFrom dplyr %>%
 #' @importFrom rlang .data
 #' @export
 proportion_gaps <- function(data, formula, weights = NULL, by = NULL,
-                            compare = c("pairwise", "overall"),
+                            compare = c("overall", "pairwise"),
                             multiple_comparisons = c("yes", "no")) {
   compare <- match.arg(compare)
   multiple_comparisons <- match.arg(multiple_comparisons)
@@ -66,13 +68,24 @@ proportion_gaps <- function(data, formula, weights = NULL, by = NULL,
 
   #build the data set output as
   #a tibble, where stratum is the subgroup or all obs depending on inputs
-rows <- data  %>%
+  rows <- data %>%
     tibble::as_tibble() %>%
-    dplyr::ungroup() %>%
+    dplyr::ungroup()
+
+  subgroup <- rlang::eval_tidy(rlang::enquo(by), data = rows) #by is user defined and this is a look up
+  if (compare == "pairwise" && is.null(subgroup)) {
+    stop('Supply a subgroup column with `by` when `compare = "pairwise"`.',
+         call. = FALSE)
+  }
+
+  rows <- rows %>%
     dplyr::transmute(data.frame(
       stratum = {
-        subgroup <- {{ by }} #by is user defined and this is a look up
-        if (is.null(subgroup)) rep("All observations", dplyr::n()) else as.character(subgroup)
+        if (is.null(.env$subgroup)) {
+          rep("All observations", dplyr::n())
+        } else {
+          as.character(.env$subgroup)
+        }
       },
       #group and response columns from formula
       group = as.character(.data[[group_col]]),
@@ -197,27 +210,31 @@ rows <- data  %>%
       .by = "stratum") %>%
     dplyr::mutate(p_used = if (.env$multiple_comparisons == "yes") .data$p_adjusted else .data$p_value,
                   significant = .data$p_used < 0.05,
-                  comparison =  rep("the pooled benchmark", length(group)),
-                  scope = dplyr::if_else(stratum == "All observations", "", paste0("Within ", stratum, ", ")),
-                  sentence_start = dplyr::if_else(scope == "", "The", paste0(scope, "the")),
-                  gap_label = dplyr::if_else(abs(difference_pp) < 0.05, "less than 0.1", sprintf("%.1f", abs(difference_pp))),
-                  direction = dplyr::if_else(difference_pp > 0, "higher", "lower"),
-                  gap_text = dplyr::if_else(difference_pp == 0, sprintf("%s estimated percentage for \"%s\" was the same in %s and %s.",
-                                                                        sentence_start, outcome, group, comparison),
+                  comparison_label = if (.env$compare == "overall") {
+                    "the pooled benchmark"
+                  } else {
+                    .data$comparison
+                  },
+                  scope = dplyr::if_else(.data$stratum == "All observations", "", paste0("Within ", .data$stratum, ", ")),
+                  sentence_start = dplyr::if_else(.data$scope == "", "The", paste0(.data$scope, "the")),
+                  gap_label = dplyr::if_else(abs(.data$difference_pp) < 0.05, "less than 0.1", sprintf("%.1f", abs(.data$difference_pp))),
+                  direction = dplyr::if_else(.data$difference_pp > 0, "higher", "lower"),
+                  gap_text = dplyr::if_else(.data$difference_pp == 0, sprintf("%s estimated percentage for \"%s\" was the same in %s and %s.",
+                                                                        .data$sentence_start, .data$outcome, .data$group, .data$comparison_label),
                                             sprintf("%s estimated percentage for \"%s\" was %s percentage points %s in %s than in %s.",
-                                           sentence_start, outcome, gap_label, direction, group, comparison)),
+                                           .data$sentence_start, .data$outcome, .data$gap_label, .data$direction, .data$group, .data$comparison_label)),
                   p_label = {
-                    test <- {{ multiple_comparisons }}
-                    if (multiple_comparisons == "yes") "Holm-adjusted p" else "unadjusted p"
+                    if (.env$multiple_comparisons == "yes") "Holm-adjusted p" else "unadjusted p"
                     },
-                  p_text = dplyr::case_when(p_used < 0.001 ~ " < 0.001",
-                                            p_used < 0.05 & round(p_used, 3) == 0.05 ~ " < 0.05",
-                                            p_used > 0.05 & round(p_used, 3) == 0.05 ~ " > 0.05",
-                                            TRUE ~ sprintf(" = %.3f", p_used)),
-                  test_text = dplyr::case_when(is.na(p_used) ~ "A significance test was unavailable.",
-                                               p_used < 0.05 ~ paste0("The difference was statistically significant (", p_label, p_text, ")."),
-                                               TRUE ~ paste0("The test was inconclusive at the 0.05 level (", p_label, p_text, ").")),
-                  interpret = paste(gap_text, test_text)) %>%
-    dplyr::select(c(stratum, group, comparison, outcome, pct_group, pct_comparison, difference_pp,
-                    se_pp, p_value, p_adjusted, p_used, significant, interpret))
+                  p_text = dplyr::case_when(.data$p_used < 0.001 ~ " < 0.001",
+                                            .data$p_used < 0.05 & round(.data$p_used, 3) == 0.05 ~ " < 0.05",
+                                            .data$p_used > 0.05 & round(.data$p_used, 3) == 0.05 ~ " > 0.05",
+                                            TRUE ~ sprintf(" = %.3f", .data$p_used)),
+                  test_text = dplyr::case_when(is.na(.data$p_used) ~ "A significance test was unavailable.",
+                                               .data$p_used < 0.05 ~ paste0("The difference was statistically significant (", .data$p_label, .data$p_text, ")."),
+                                               TRUE ~ paste0("The test was inconclusive at the 0.05 level (", .data$p_label, .data$p_text, ").")),
+                  interpret = paste(.data$gap_text, .data$test_text)) %>%
+    dplyr::select("stratum", "group", "comparison", "outcome", "pct_group", "pct_comparison",
+                  "difference_pp", "se_pp", "p_value", "p_adjusted", "p_used",
+                  "significant", "interpret")
   }
