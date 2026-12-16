@@ -1,0 +1,153 @@
+---
+title: "Comparing group percentages"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Comparing group percentages}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, message=FALSE}
+library(guardrails)
+library(dplyr)
+library(ggplot2)
+
+data("api", package = "survey")
+```
+
+Suppose you want to know whether elementary, middle, and high schools differ in
+how often they met their school-wide growth target. The `apistrat` dataset in
+the `survey` package is a stratified sample of 200 California schools. Each row
+is a school. The response is in `sch.wide`, the school type is in `stype`, and
+the sampling weight is in `pw`.
+
+The formula `sch.wide ~ stype` tells `proportion_gaps()` to calculate the
+percentage for each response in `sch.wide` within each school type. The dataset
+can go straight into the function.
+
+## Compare each school type with the pooled percentage
+
+```{r overall}
+overall <- proportion_gaps(apistrat,
+                           sch.wide ~ stype,
+                           weights = pw,
+                           compare = "overall")
+overall %>%
+  filter(outcome == "Yes")
+```
+
+The pooled percentage combines schools across all three school types using
+their sampling weights. It includes the school type in the current row.
+A positive `difference_pp` means that school type had a higher percentage
+than the pooled percentage for that response.
+
+## Compare school types pairwise
+
+```{r pairwise}
+pairwise <- proportion_gaps(apistrat,
+  sch.wide ~ stype,
+  weights = pw,
+  compare = "pairwise")
+
+pairwise %>%
+  filter(outcome == "Yes")
+```
+
+Each pair appears once for each response. The sign of `difference_pp` follows
+the order of the two groups in the output. For example, if the row shows
+`group = "E"` and `comparison = "H"`, the gap is the elementary-school
+percentage minus the high-school percentage.
+
+For communication sentences, pull the `interpret` sentence. 
+
+```{r}
+overall %>% 
+  filter(significant == T) %>% 
+  distinct(interpret)
+```
+
+```{r}
+pairwise %>% 
+  filter(significant == T) %>% 
+  distinct(interpret)
+```
+
+## Run comparisons within a subgroup
+
+Use `by` when you want a separate set of comparisons for each subgroup.
+Here `yr.rnd` indicates whether the school operated year-round.
+
+```{r by}
+proportion_gaps(
+  apistrat,
+  sch.wide ~ stype,
+  weights = pw,
+  by = yr.rnd,
+  compare = "overall"
+) %>%
+  filter(outcome == "Yes")
+```
+
+Each school type is compared with the pooled percentage for schools with the
+same year-round status.
+
+## Give every row equal weight
+
+Omit `weights` for unweighted percentages.
+
+```{r unweighted}
+proportion_gaps(apistrat, sch.wide ~ stype, compare = "overall")
+```
+
+These results describe the size and direction of percentage-point gaps.
+Inference for this sample would use the stratified sampling design and its
+finite population correction.
+
+You can then use them to built out some graphs as well:
+
+```{r}
+proportion_gaps(apistrat, sch.wide ~ stype, compare = "overall") %>% 
+  filter(significant  == T) %>% 
+  mutate(outcome = paste("Outcome:", outcome, sep = " ")) %>% 
+  ggplot(aes(x = group, y = comparison)) +
+  geom_tile(aes(fill = difference_pp), color = "white", linewidth = .4) +
+  geom_text(aes(label = round(difference_pp, digits =0)), size = 2.6) +
+  facet_wrap(~outcome, ncol = 2) +
+  scale_fill_gradient2(
+    low = "#D78473", mid = "white", high = "#6D9CC3",
+    midpoint = 0,
+    na.value = "grey88",
+    name = "% pt gap (adj sig)") +
+  coord_equal() +
+  labs(title = "Signficant differences", 
+    subtitle = "Percentage point differences comparing group to all") +
+  theme_minimal()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+
+```{r}
+proportion_gaps(apistrat, sch.wide ~ stype, compare = "pairwise") %>% 
+  filter(significant  == T) %>% 
+  mutate(outcome = paste("Outcome:", outcome, sep = " ")) %>% 
+  ggplot(aes(x = group, y = comparison)) +
+  geom_tile(aes(fill = difference_pp), color = "white", linewidth = .4) +
+  geom_text(aes(label = round(difference_pp, digits =0)), size = 2.6) +
+  facet_wrap(~outcome, ncol = 2) +
+  scale_fill_gradient2(
+    low = "#D78473", mid = "white", high = "#6D9CC3",
+    midpoint = 0,
+    na.value = "grey88",
+    name = "% pt gap (adj sig)") +
+  coord_equal() +
+  labs(title = "Signficant differences", 
+    subtitle = "Percentage point differences comparing group to all") +
+theme_minimal()+
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+```
+Or simply a table with an explanation:
+```{r}
+proportion_gaps(apistrat, sch.wide ~ stype, compare = "pairwise") %>% 
+  filter(significant ==T) %>% 
+  distinct(interpret)
+```
+
