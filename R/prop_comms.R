@@ -39,13 +39,13 @@
 #' responses <- data.frame(response = c("Yes", "No", "Yes", "Yes"),
 #'   group = c("A", "A", "B", "B"),
 #'   wts = c(1, 2, 2, 1), cohort = "Example")
-#' proportion_gaps(responses, response ~ group, weights = wts, compare = "overall")
-#' proportion_gaps(responses, response ~ group, by = cohort, compare = "pairwise")
+#' prop_comms(responses, response ~ group, weights = wts, compare = "overall")
+#' prop_comms(responses, response ~ group, by = cohort, compare = "pairwise")
 #'
 #' @importFrom dplyr %>%
 #' @importFrom rlang .data
 #' @export
-proportion_gaps <- function(data, formula, weights = NULL, by = NULL,
+prop_comms <- function(data, formula, weights = NULL, by = NULL,
                             compare = c("overall", "pairwise"),
                             multiple_comparisons = c("yes", "no")) {
   compare <- match.arg(compare)
