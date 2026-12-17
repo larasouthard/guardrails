@@ -9,7 +9,7 @@
 #' @param weights Optional unquoted column of numeric weights. If omitted, each
 #'   observation receives a weight of 1.
 #' @param by Unquoted column for computing separate sets of comparisons.
-#'   Required when `compare = "pairwise"` and optional for `"overall"`.
+#'   Optional for both`compare = "pairwise"`  and `"overall"`.
 #' @param compare Either `"overall"` (the default) to compare each group with
 #'   the pooled percentage within the same stratum, or `"pairwise"` to compare
 #'   each distinct pair of groups. The pooled percentage includes the focal group.
@@ -73,10 +73,6 @@ prop_comms <- function(data, formula, weights = NULL, by = NULL,
     dplyr::ungroup()
 
   subgroup <- rlang::eval_tidy(rlang::enquo(by), data = rows) #by is user defined and this is a look up
-  if (compare == "pairwise" && is.null(subgroup)) {
-    stop('Supply a subgroup column with `by` when `compare = "pairwise"`.',
-         call. = FALSE)
-  }
 
   rows <- rows %>%
     dplyr::transmute(data.frame(
@@ -233,7 +229,12 @@ prop_comms <- function(data, formula, weights = NULL, by = NULL,
                   test_text = dplyr::case_when(is.na(.data$p_used) ~ "A significance test was unavailable.",
                                                .data$p_used < 0.05 ~ paste0("The difference was statistically significant (", .data$p_label, .data$p_text, ")."),
                                                TRUE ~ paste0("The test was inconclusive at the 0.05 level (", .data$p_label, .data$p_text, ").")),
-                  interpret = paste(.data$gap_text, .data$test_text)) %>%
+                  interpret = paste(.data$gap_text, .data$test_text),
+                  stratum = if (.env$compare == "pairwise" && is.null(.env$subgroup)) {
+                    "Pairwse comparison"
+                  } else {
+                    .data$stratum
+                  }) %>%
     dplyr::select("stratum", "group", "comparison", "outcome", "pct_group", "pct_comparison",
                   "difference_pp", "se_pp", "p_value", "p_adjusted", "p_used",
                   "significant", "interpret")
