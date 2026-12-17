@@ -21,14 +21,14 @@ the `survey` package is a stratified sample of 200 California schools. Each row
 is a school. The response is in `sch.wide`, the school type is in `stype`, and
 the sampling weight is in `pw`.
 
-The formula `sch.wide ~ stype` tells `proportion_gaps()` to calculate the
+The formula `sch.wide ~ stype` tells `prop_comms()` to calculate the
 percentage for each response in `sch.wide` within each school type. The dataset
 can go straight into the function.
 
 ## Compare each school type with the pooled percentage
 
 ```{r overall}
-overall <- proportion_gaps(apistrat,
+overall <- prop_comms(apistrat,
                            sch.wide ~ stype,
                            weights = pw,
                            compare = "overall")
@@ -44,7 +44,7 @@ than the pooled percentage for that response.
 ## Compare school types pairwise
 
 ```{r pairwise}
-pairwise <- proportion_gaps(apistrat,
+pairwise <- prop_comms(apistrat,
   sch.wide ~ stype,
   weights = pw,
   compare = "pairwise",
