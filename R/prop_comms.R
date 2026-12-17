@@ -9,7 +9,8 @@
 #' @param weights Optional unquoted column of numeric weights. If omitted, each
 #'   observation receives a weight of 1.
 #' @param by Unquoted column for computing separate sets of comparisons.
-#'   Optional for both`compare = "pairwise"`  and `"overall"`.
+#'   Optional for both `compare = "pairwise"`  and `"overall"`. Must be a factor
+#'   or categorical.
 #' @param compare Either `"overall"` (the default) to compare each group with
 #'   the pooled percentage within the same stratum, or `"pairwise"` to compare
 #'   each distinct pair of groups. The pooled percentage includes the focal group.
@@ -72,8 +73,15 @@ prop_comms <- function(data, formula, weights = NULL, by = NULL,
     tibble::as_tibble() %>%
     dplyr::ungroup()
 
+  by_arg <- rlang::enquo(by)
+  by_label <- rlang::as_label(by_arg)
   subgroup <- rlang::eval_tidy(rlang::enquo(by), data = rows) #by is user defined and this is a look up
-
+  if (is.numeric(subgroup)) {
+    stop(
+      "numeric variables can be outcomes but not strata. Consider bucketing or choose another column",
+      call. = FALSE
+    )
+  }
   rows <- rows %>%
     dplyr::transmute(data.frame(
       stratum = {
@@ -197,7 +205,7 @@ prop_comms <- function(data, formula, weights = NULL, by = NULL,
                      se_pp = .data$se_pp,p_value = 2 * stats::pt(-abs(.data$difference_pp / dplyr::na_if(.data$se_pp, 0)), df = .data$df))
 
   #adjusted p for multiple comparisons otherwise use p unadj
-  results %>%
+ output <-  results %>%
     dplyr::mutate(p_adjusted = if (.env$multiple_comparisons == "yes") {
         stats::p.adjust(.data$p_value, method = "holm")
       } else {
@@ -238,4 +246,10 @@ prop_comms <- function(data, formula, weights = NULL, by = NULL,
     dplyr::select("stratum", "group", "comparison", "outcome", "pct_group", "pct_comparison",
                   "difference_pp", "se_pp", "p_value", "p_adjusted", "p_used",
                   "significant", "interpret")
+
+ if (!is.null(subgroup)) {
+   output <- dplyr::rename(output, !!by_label := "stratum")
+ }
+
+ output
   }
